@@ -34,52 +34,74 @@ export function playEyeTriggerChime(): void {
   if (!ctx) return;
 
   const schedule = () => {
-    const now = ctx.currentTime + 0.02;
+    const now = ctx.currentTime + 0.015;
 
-    // Warm, delicate rose-gold chime arpeggio (C6 - E6 - G6 - B6)
-    const notes = [1046.5, 1318.51, 1567.98, 1975.53];
+    // Lush, clearly audible rose-gold chime arpeggio (G5 - C6 - E6 - G6 - B6)
+    const notes = [783.99, 1046.5, 1318.51, 1567.98, 1975.53];
     const master = ctx.createGain();
     const filter = ctx.createBiquadFilter();
+    const compressor = ctx.createDynamicsCompressor();
+
     filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(3400, now);
+    filter.frequency.setValueAtTime(5600, now);
+
+    compressor.threshold.setValueAtTime(-14, now);
+    compressor.knee.setValueAtTime(18, now);
+    compressor.ratio.setValueAtTime(4, now);
+    compressor.attack.setValueAtTime(0.005, now);
+    compressor.release.setValueAtTime(0.25, now);
 
     master.gain.setValueAtTime(0.0001, now);
-    master.gain.linearRampToValueAtTime(0.085, now + 0.08);
-    master.gain.exponentialRampToValueAtTime(0.0001, now + 2.1);
+    master.gain.linearRampToValueAtTime(0.62, now + 0.06);
+    master.gain.exponentialRampToValueAtTime(0.0001, now + 2.5);
 
     filter.connect(master);
-    master.connect(ctx.destination);
+    master.connect(compressor);
+    compressor.connect(ctx.destination);
 
     notes.forEach((freq, idx) => {
-      const start = now + idx * 0.085;
+      const start = now + idx * 0.075;
       const osc = ctx.createOscillator();
+      const fifth = ctx.createOscillator();
       const shimmer = ctx.createOscillator();
       const voiceGain = ctx.createGain();
+      const fifthGain = ctx.createGain();
       const shimmerGain = ctx.createGain();
 
       osc.type = 'sine';
       osc.frequency.setValueAtTime(freq, start);
 
+      fifth.type = 'sine';
+      fifth.frequency.setValueAtTime(freq * 1.5, start);
+
       shimmer.type = 'triangle';
       shimmer.frequency.setValueAtTime(freq * 2, start);
 
       voiceGain.gain.setValueAtTime(0.0001, start);
-      voiceGain.gain.linearRampToValueAtTime(0.32 - idx * 0.04, start + 0.025);
-      voiceGain.gain.exponentialRampToValueAtTime(0.0001, start + 1.65);
+      voiceGain.gain.linearRampToValueAtTime(0.46 - idx * 0.035, start + 0.02);
+      voiceGain.gain.exponentialRampToValueAtTime(0.0001, start + 1.9);
+
+      fifthGain.gain.setValueAtTime(0.0001, start);
+      fifthGain.gain.linearRampToValueAtTime(0.11, start + 0.025);
+      fifthGain.gain.exponentialRampToValueAtTime(0.0001, start + 1.2);
 
       shimmerGain.gain.setValueAtTime(0.0001, start);
-      shimmerGain.gain.linearRampToValueAtTime(0.045, start + 0.02);
-      shimmerGain.gain.exponentialRampToValueAtTime(0.0001, start + 0.7);
+      shimmerGain.gain.linearRampToValueAtTime(0.1, start + 0.015);
+      shimmerGain.gain.exponentialRampToValueAtTime(0.0001, start + 0.85);
 
       osc.connect(voiceGain);
+      fifth.connect(fifthGain);
       shimmer.connect(shimmerGain);
       voiceGain.connect(filter);
+      fifthGain.connect(filter);
       shimmerGain.connect(filter);
 
       osc.start(start);
+      fifth.start(start);
       shimmer.start(start);
-      osc.stop(start + 1.75);
-      shimmer.stop(start + 0.8);
+      osc.stop(start + 2.0);
+      fifth.stop(start + 1.3);
+      shimmer.stop(start + 0.95);
     });
   };
 

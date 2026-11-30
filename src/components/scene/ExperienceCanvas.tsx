@@ -26,12 +26,17 @@ const CANVAS_GL = {
   toneMappingExposure: 0.98,
 };
 
+const VELVET_BG = new THREE.Color('#18040e');
+const GARDEN_BG = new THREE.Color('#efe0e6');
+
 const CameraRig: React.FC<{ stage: SceneStage; flowersActive: boolean }> = ({
   stage,
   flowersActive,
 }) => {
-  const { camera, pointer, size } = useThree();
+  const { camera, pointer, size, scene } = useThree();
   const basePos = useRef(new THREE.Vector3(0, 0, 8.5));
+  const bgBlend = useRef(0);
+  const lerpedBg = useRef(VELVET_BG.clone());
 
   useEffect(() => {
     const cam = camera as THREE.PerspectiveCamera;
@@ -45,7 +50,19 @@ const CameraRig: React.FC<{ stage: SceneStage; flowersActive: boolean }> = ({
     const dt = Math.min(0.05, delta);
     const t = clock.elapsedTime;
 
-    // Keep camera completely steady on the initial velvet eye-tracking screen to avoid any jitter
+    // Smooth background colour transition: dark velvet → warm blush garden
+    bgBlend.current = THREE.MathUtils.damp(
+      bgBlend.current,
+      flowersActive ? 1 : 0,
+      2.8,
+      dt,
+    );
+    lerpedBg.current.lerpColors(VELVET_BG, GARDEN_BG, bgBlend.current);
+    if (scene.background instanceof THREE.Color) {
+      scene.background.copy(lerpedBg.current);
+    }
+
+    // Keep camera completely steady on the initial velvet eye-tracking screen
     if (!flowersActive) {
       camera.position.lerp(basePos.current, dt * 4);
       camera.lookAt(0, 0, 0);
@@ -88,8 +105,6 @@ export const ExperienceCanvas: React.FC<ExperienceCanvasProps> = ({
   const heartVisible = stage === 'central_heart';
   const heartExploded = stage === 'heart_pop' || stage === 'photo_reveal';
 
-  const bgColor = flowersActive ? '#efe0e6' : '#18040e';
-
   return (
     <div className="canvas-layer">
       <Canvas
@@ -102,7 +117,8 @@ export const ExperienceCanvas: React.FC<ExperienceCanvasProps> = ({
           }
         }}
       >
-        <color attach="background" args={[bgColor]} />
+        {/* Background starts velvet-dark; CameraRig smoothly blends it to warm blush once flowers bloom */}
+        <color attach="background" args={[VELVET_BG]} />
 
         {/* Studio & floral-garden bounce reflections for the glass crystal heart */}
         <Environment resolution={256} frames={1}>

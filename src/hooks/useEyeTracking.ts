@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { FaceLandmarker, FilesetResolver } from '@mediapipe/tasks-vision';
 import type { EyeTrackingState, SceneStage } from '../types/experience';
 import { evaluateEyeClosure } from '../utils/eyeAspectRatio';
+import { unlockChimeAudio } from '../utils/chimeSound';
 
 const REQUIRED_CLOSE_MS = 2000;
 const MICRO_BLINK_TOLERANCE_MS = 120;
@@ -208,6 +209,8 @@ export function useEyeTracking({
         stream.getTracks().forEach((t) => t.stop());
         return;
       }
+
+      unlockChimeAudio();
 
       const video = videoRef.current;
       if (!video) {

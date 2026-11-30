@@ -82,7 +82,10 @@ function loadYouTubeIframeAPI(): Promise<YTNamespace> {
   });
 }
 
-export function useBackgroundMusic(stage: SceneStage): BackgroundMusicState {
+export function useBackgroundMusic(
+  stage: SceneStage,
+  readyToPreload = true,
+): BackgroundMusicState {
   const playerRef = useRef<YTPlayer | null>(null);
   const playerReadyRef = useRef(false);
   const wantPlayRef = useRef(false);
@@ -159,8 +162,11 @@ export function useBackgroundMusic(stage: SceneStage): BackgroundMusicState {
     }, 1100);
   }, []);
 
-  // Preload YouTube IFrame Player once so it is ready the instant eyes reopen
+  const canPreload = readyToPreload || shouldBeActive;
+
+  // Preload YouTube IFrame Player once eye tracking is ready so it never slows startup
   useEffect(() => {
+    if (!canPreload) return undefined;
     let cancelled = false;
 
     loadYouTubeIframeAPI()
@@ -254,7 +260,7 @@ export function useBackgroundMusic(stage: SceneStage): BackgroundMusicState {
       }
       playerReadyRef.current = false;
     };
-  }, [fadeInVolume, startPlayback]);
+  }, [canPreload, fadeInVolume, startPlayback]);
 
   // Begin playback once upon entering flower_explosion (never restart across scene transitions)
   useEffect(() => {

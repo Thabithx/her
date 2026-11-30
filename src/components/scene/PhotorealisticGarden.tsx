@@ -71,6 +71,7 @@ export const PhotorealisticGarden: React.FC<PhotorealisticGardenProps> = ({
   const canopyMeshRef = useRef<THREE.Mesh>(null);
 
   const startedAtRef = useRef<number | null>(null);
+  const bloomScale = useRef(0);    // 0 → 1 bloom-in animation
   const smoothPtr = useRef(new THREE.Vector2(0, 0));
   const ptrVel = useRef(new THREE.Vector2(0, 0));
   const gustRef = useRef({ x: 0, y: 0, startedAt: -99 });
@@ -417,6 +418,7 @@ export const PhotorealisticGarden: React.FC<PhotorealisticGardenProps> = ({
   useFrame(({ clock, pointer }, delta) => {
     if (!active) {
       startedAtRef.current = null;
+      bloomScale.current = THREE.MathUtils.damp(bloomScale.current, 0, 4.0, Math.min(0.035, delta));
       return;
     }
 
@@ -427,10 +429,25 @@ export const PhotorealisticGarden: React.FC<PhotorealisticGardenProps> = ({
       startedAtRef.current = now;
     }
     const elapsed = now - startedAtRef.current;
-    // Ultra-smooth organic swell from 0.65 -> 1.0 so opening eyes feels fluid
-    const rawIntro = Math.min(1, elapsed / 1.35);
-    const introEase = rawIntro * rawIntro * (3 - 2 * rawIntro);
-    const introScale = 0.68 + 0.32 * introEase;
+
+    // ── BLOOM ANIMATION: flowers grow from 0 → full size over ~1.6 s with an overshoot ──
+    // Phase 1 (0–0.9 s): fast organic unfurl using smoothstep
+    // Phase 2 (0.9–1.6 s): elastic settle with a tiny bounce
+    const rawT = Math.min(1, elapsed / 1.6);
+    let bloomTarget: number;
+    if (rawT < 0.5625) {           // before 0.9/1.6
+      const t2 = rawT / 0.5625;
+      bloomTarget = t2 * t2 * (3 - 2 * t2);  // smoothstep 0→1
+    } else {
+      const t2 = (rawT - 0.5625) / 0.4375;   // 0→1 during settle
+      // small elastic bounce: 1 + sin(t*π) * 0.07 * (1-t)
+      bloomTarget = 1.0 + Math.sin(t2 * Math.PI) * 0.07 * (1 - t2);
+    }
+    bloomScale.current = THREE.MathUtils.damp(bloomScale.current, bloomTarget, 10, dt);
+
+    // Legacy intro for petals (kept for petal reveal timing)
+    const introEase = Math.min(1, elapsed / 1.35);
+    const introScaleVal = introEase * introEase * (3 - 2 * introEase);
 
     const targetPtrX = pointer.x * (viewport.width * 0.55);
     const targetPtrY = pointer.y * (viewport.height * 0.55);
@@ -658,7 +675,7 @@ export const PhotorealisticGarden: React.FC<PhotorealisticGardenProps> = ({
         Math.sin(bloomData.rot[i3 + 1]) * 0.42 + tiltY,
         bloomData.rot[i3 + 2],
       );
-      dummy.scale.setScalar(bloomData.scale[i] * introScale * farFade * nearFade);
+      dummy.scale.setScalar(bloomData.scale[i] * bloomScale.current * farFade * nearFade);
       dummy.updateMatrix();
 
       bloomRefs.current[bloomData.typeIdx[i]]?.setMatrixAt(
@@ -724,7 +741,7 @@ export const PhotorealisticGarden: React.FC<PhotorealisticGardenProps> = ({
         petalData.rot[i3 + 1],
         petalData.rot[i3 + 2],
       );
-      dummy.scale.setScalar(petalData.scale[i] * introEase * petalNearFade);
+      dummy.scale.setScalar(petalData.scale[i] * introScaleVal * petalNearFade);
       dummy.updateMatrix();
 
       const pType = i % PETAL_TEXTURES.length;
