@@ -3,8 +3,7 @@ import type { SceneStage } from '../types/experience';
 import { unlockChimeAudio } from '../utils/chimeSound';
 
 const YOUTUBE_VIDEO_ID = 'CXkjMNHOBQI';
-const TARGET_VOLUME = 68; // 0..100 comfortable YouTube player volume
-const FADE_IN_MS = 2800;
+const TARGET_VOLUME = 100; // 0..100 volume (mobile uses hardware volume, desktop uses this)
 
 interface YTPlayer {
   playVideo: () => void;
@@ -14,6 +13,7 @@ interface YTPlayer {
   getPlayerState: () => number;
   unMute: () => void;
   mute: () => void;
+  isMuted: () => boolean;
   destroy: () => void;
 }
 
@@ -51,15 +51,16 @@ declare global {
 export interface BackgroundMusicState {
   visible: boolean;
   isPlaying: boolean;
+  isMuted: boolean;
   blockedByAutoplay: boolean;
   togglePlay: () => void;
+  unmuteAndPlay: () => void;
   playerContainerId: string;
 }
 
 const YT_CONTAINER_ID = 'yt-background-player';
 
 function loadYouTubeIframeAPI(): Promise<YTNamespace> {
-  // Singleton — only one script tag, one promise, shared across renders
   if (!window._ytApiPromise) {
     window._ytApiPromise = new Promise((resolve, reject) => {
       if (window.YT && window.YT.Player) {
@@ -89,24 +90,17 @@ function loadYouTubeIframeAPI(): Promise<YTNamespace> {
   return window._ytApiPromise;
 }
 
-// ── Safari / iOS audio unlock ────────────────────────────────────────────────
-// Safari will not let an iframe play audio unless the page's AudioContext has
-// been resumed from a real user gesture first. We piggy-back on the camera
-// permission dialog — the user tapping "Allow" counts as a gesture on most
-// browsers. We also install window-level listeners so the very first tap/key
-// anywhere on the page unlocks everything.
-
+// ── Mobile Web Audio & Media Unlock ──────────────────────────────────────────
 let audioUnlocked = false;
 
 function doUnlock() {
   if (audioUnlocked) return;
   audioUnlocked = true;
-  unlockChimeAudio(); // resumes shared AudioContext
+  unlockChimeAudio();
 }
 
-// Install page-wide unlock listeners as early as possible
 if (typeof window !== 'undefined') {
-  const unlockEvents = ['pointerdown', 'touchstart', 'keydown', 'click'] as const;
+  const unlockEvents = ['pointerdown', 'touchstart', 'touchend', 'click', 'keydown'] as const;
   const handler = () => {
     doUnlock();
     unlockEvents.forEach((e) => window.removeEventListener(e, handler, true));
@@ -127,12 +121,9 @@ export function useBackgroundMusic(
   const playerReadyRef = useRef(false);
   const wantPlayRef = useRef(false);
   const userPausedRef = useRef(false);
-  const hasFadedInRef = useRef(false);
-  const mutedFallbackRef = useRef(false);
-  const fadeRafRef = useRef(0);
-  const autoplayCheckTimerRef = useRef<number | null>(null);
 
   const [isPlaying, setIsPlaying] = useState(false);
+  const [isMuted, setIsMuted] = useState(false);
   const [blockedByAutoplay, setBlockedByAutoplay] = useState(false);
 
   const shouldBeActive =
@@ -141,39 +132,31 @@ export function useBackgroundMusic(
     stage === 'heart_pop' ||
     stage === 'photo_reveal';
 
-  const fadeInVolume = useCallback((player: YTPlayer) => {
-    if (fadeRafRef.current) cancelAnimationFrame(fadeRafRef.current);
+  const unmuteAndPlay = useCallback(() => {
+    doUnlock();
+    userPausedRef.current = false;
+    const player = playerRef.current;
+    if (!player) return;
+
     try {
       player.unMute();
-      player.setVolume(0);
+      player.setVolume(TARGET_VOLUME);
+      player.playVideo();
+      setIsPlaying(true);
+      setIsMuted(false);
+      setBlockedByAutoplay(false);
     } catch {
       // ignore
     }
-
-    const start = performance.now();
-    const tick = (now: number) => {
-      const t = Math.min(1, (now - start) / FADE_IN_MS);
-      const eased = 1 - Math.pow(1 - t, 2.2);
-      try {
-        player.setVolume(Math.round(TARGET_VOLUME * eased));
-      } catch {
-        return;
-      }
-      if (t < 1) {
-        fadeRafRef.current = requestAnimationFrame(tick);
-      }
-    };
-    fadeRafRef.current = requestAnimationFrame(tick);
   }, []);
 
   const startPlayback = useCallback(() => {
     const player = playerRef.current;
     if (!player || !playerReadyRef.current) return;
 
-    mutedFallbackRef.current = false;
     try {
       player.unMute();
-      player.setVolume(0);
+      player.setVolume(TARGET_VOLUME);
       player.playVideo();
     } catch {
       setBlockedByAutoplay(true);
@@ -181,39 +164,30 @@ export function useBackgroundMusic(
       return;
     }
 
-    // Verify shortly after whether Safari/browser allowed unmuted playback
-    if (autoplayCheckTimerRef.current !== null) {
-      window.clearTimeout(autoplayCheckTimerRef.current);
-    }
-    autoplayCheckTimerRef.current = window.setTimeout(() => {
+    // Check playback status shortly after
+    window.setTimeout(() => {
       const p = playerRef.current;
       if (!p) return;
       try {
         const st = p.getPlayerState();
-        // 1 = PLAYING, 3 = BUFFERING — if blocked by Safari autoplay policy,
-        // mark blocked so the very next tap/click unmutes & plays synchronously.
+        const muted = p.isMuted();
+        setIsMuted(muted);
         if (st !== 1 && st !== 3 && !userPausedRef.current) {
+          // Autoplay blocked by mobile browser
           setBlockedByAutoplay(true);
           setIsPlaying(false);
-          // Pre-start muted so Safari buffers the stream immediately
-          mutedFallbackRef.current = true;
-          try {
-            p.mute();
-            p.setVolume(0);
-            p.playVideo();
-          } catch {
-            // ignore
-          }
+        } else {
+          setIsPlaying(true);
         }
       } catch {
         // ignore
       }
-    }, 900);
+    }, 1000);
   }, []);
 
   const canPreload = readyToPreload || shouldBeActive;
 
-  // Load YouTube IFrame Player as soon as possible
+  // Load YouTube IFrame Player
   useEffect(() => {
     if (!canPreload) return undefined;
     let cancelled = false;
@@ -237,15 +211,21 @@ export function useBackgroundMusic(
             loop: 1,
             playlist: YOUTUBE_VIDEO_ID,
             modestbranding: 1,
-            playsinline: 1, // Required for iOS inline play
+            playsinline: 1, // Crucial for iOS inline playback without fullscreen
             rel: 0,
+            enablejsapi: 1,
+            origin: typeof window !== 'undefined' ? window.location.origin : '',
           },
           events: {
             onReady: ({ target }) => {
               if (cancelled) return;
               playerReadyRef.current = true;
-              // Mute first so Safari allows the initial play() call without a gesture
-              try { target.mute(); target.setVolume(0); } catch { /* ignore */ }
+              try {
+                target.unMute();
+                target.setVolume(TARGET_VOLUME);
+              } catch {
+                // ignore
+              }
               if (wantPlayRef.current && !userPausedRef.current) {
                 startPlayback();
               }
@@ -253,23 +233,14 @@ export function useBackgroundMusic(
             onStateChange: ({ target, data }) => {
               if (cancelled) return;
               if (data === YT.PlayerState.PLAYING) {
-                if (mutedFallbackRef.current) {
-                  // Safari is playing muted while waiting for a user gesture to unmute
-                  return;
+                try {
+                  const muted = target.isMuted();
+                  setIsMuted(muted);
+                } catch {
+                  // ignore
                 }
                 setIsPlaying(true);
                 setBlockedByAutoplay(false);
-                if (!hasFadedInRef.current) {
-                  hasFadedInRef.current = true;
-                  fadeInVolume(target);
-                } else {
-                  try {
-                    target.unMute();
-                    target.setVolume(TARGET_VOLUME);
-                  } catch {
-                    // ignore
-                  }
-                }
               } else if (data === YT.PlayerState.PAUSED) {
                 setIsPlaying(false);
               } else if (data === YT.PlayerState.ENDED) {
@@ -295,10 +266,6 @@ export function useBackgroundMusic(
 
     return () => {
       cancelled = true;
-      if (fadeRafRef.current) cancelAnimationFrame(fadeRafRef.current);
-      if (autoplayCheckTimerRef.current !== null) {
-        window.clearTimeout(autoplayCheckTimerRef.current);
-      }
       if (playerRef.current) {
         try {
           playerRef.current.destroy();
@@ -309,7 +276,7 @@ export function useBackgroundMusic(
       }
       playerReadyRef.current = false;
     };
-  }, [canPreload, fadeInVolume, startPlayback]);
+  }, [canPreload, startPlayback]);
 
   // Begin playback once upon entering flower_explosion
   useEffect(() => {
@@ -320,41 +287,54 @@ export function useBackgroundMusic(
     }
   }, [shouldBeActive, startPlayback]);
 
-  // Fallback unlock listener — if Safari blocked autoplay, the very first tap/click/key
-  // anywhere (including tapping the heart!) unmutes and plays synchronously.
+  // Periodic check when active to ensure mute state remains up-to-date
   useEffect(() => {
-    if (!shouldBeActive || !blockedByAutoplay) return undefined;
+    if (!shouldBeActive) return undefined;
+    const interval = window.setInterval(() => {
+      const p = playerRef.current;
+      if (!p || !playerReadyRef.current) return;
+      try {
+        const muted = p.isMuted();
+        setIsMuted(muted);
+        const st = p.getPlayerState();
+        if (st === 1 && !isPlaying) {
+          setIsPlaying(true);
+        }
+      } catch {
+        // ignore
+      }
+    }, 1500);
+
+    return () => window.clearInterval(interval);
+  }, [shouldBeActive, isPlaying]);
+
+  // Fallback unlock listener: on any user tap while active, ensure audio is unmuted
+  useEffect(() => {
+    if (!shouldBeActive) return undefined;
 
     const unlock = () => {
       doUnlock();
-      if (!userPausedRef.current && playerReadyRef.current) {
-        mutedFallbackRef.current = false;
-        const p = playerRef.current;
-        if (p) {
-          try {
-            p.unMute();
-            p.playVideo();
-            if (!hasFadedInRef.current) {
-              hasFadedInRef.current = true;
-              fadeInVolume(p);
-            } else {
-              p.setVolume(TARGET_VOLUME);
-            }
-            setIsPlaying(true);
-            setBlockedByAutoplay(false);
-          } catch {
-            startPlayback();
-          }
+      const p = playerRef.current;
+      if (p && !userPausedRef.current) {
+        try {
+          p.unMute();
+          p.setVolume(TARGET_VOLUME);
+          p.playVideo();
+          setIsMuted(false);
+          setIsPlaying(true);
+          setBlockedByAutoplay(false);
+        } catch {
+          // ignore
         }
       }
     };
 
     const events = ['pointerdown', 'touchstart', 'click', 'keydown'] as const;
-    events.forEach((ev) => window.addEventListener(ev, unlock, { once: true, capture: true }));
+    events.forEach((ev) => window.addEventListener(ev, unlock, { capture: true, passive: true }));
     return () => {
       events.forEach((ev) => window.removeEventListener(ev, unlock, true));
     };
-  }, [shouldBeActive, blockedByAutoplay, fadeInVolume, startPlayback]);
+  }, [shouldBeActive]);
 
   const togglePlay = useCallback(() => {
     const player = playerRef.current;
@@ -364,28 +344,33 @@ export function useBackgroundMusic(
       return;
     }
 
+    // If currently muted or blocked, tapping toggle should UNMUTE and play!
+    if (isMuted || blockedByAutoplay) {
+      unmuteAndPlay();
+      return;
+    }
+
     if (isPlaying) {
       userPausedRef.current = true;
-      if (fadeRafRef.current) cancelAnimationFrame(fadeRafRef.current);
       try {
         player.pauseVideo();
       } catch {
         // ignore
       }
       setIsPlaying(false);
-      setBlockedByAutoplay(false);
     } else {
       userPausedRef.current = false;
-      doUnlock(); // user is tapping the play button — counts as gesture
-      startPlayback();
+      unmuteAndPlay();
     }
-  }, [isPlaying, startPlayback]);
+  }, [isMuted, blockedByAutoplay, isPlaying, unmuteAndPlay]);
 
   return {
     visible: shouldBeActive,
     isPlaying,
+    isMuted,
     blockedByAutoplay,
     togglePlay,
+    unmuteAndPlay,
     playerContainerId: YT_CONTAINER_ID,
   };
 }

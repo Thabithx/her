@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
 import { ExperienceProvider, useExperience } from './state/ExperienceContext';
 import { useEyeTracking } from './hooks/useEyeTracking';
@@ -39,6 +39,11 @@ const RomanticExperience: React.FC = () => {
   const activeCloseProgress =
     eyeState.status === 'fallback' ? fallbackProgress : eyeState.closeProgress;
 
+  const handlePopHeart = useCallback(() => {
+    music.unmuteAndPlay();
+    popHeart();
+  }, [music, popHeart]);
+
   const focusedPhoto = useMemo(
     () => MEMORY_PHOTOS.find((p) => p.id === focusedPhotoId) ?? null,
     [focusedPhotoId],
@@ -51,7 +56,7 @@ const RomanticExperience: React.FC = () => {
         closeProgress={activeCloseProgress}
         focusedPhotoId={focusedPhotoId}
         onSetFocusedPhotoId={setFocusedPhotoId}
-        onPopHeart={popHeart}
+        onPopHeart={handlePopHeart}
       />
 
       <div className="hud-layer">
@@ -70,7 +75,7 @@ const RomanticExperience: React.FC = () => {
 
         <HeartPromptOverlay
           visible={stage === 'central_heart'}
-          onPop={popHeart}
+          onPop={handlePopHeart}
         />
 
         <RomanticMessagesOverlay

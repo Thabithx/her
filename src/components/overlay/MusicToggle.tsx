@@ -7,27 +7,24 @@ interface MusicToggleProps {
 }
 
 export const MusicToggle: React.FC<MusicToggleProps> = ({ music }) => {
-  const ariaLabel = music.blockedByAutoplay
-    ? 'Play music'
-    : music.isPlaying
-      ? 'Pause music'
-      : 'Play music';
+  const isActuallyAudible = music.isPlaying && !music.isMuted;
+  const ariaLabel = isActuallyAudible ? 'Pause music' : 'Unmute & Play music';
 
   return (
     <>
-      {/* Hidden YouTube IFrame host (kept at 240x135 off-corner so browsers allow continuous audio) */}
+      {/* Hidden YouTube IFrame host: 2x2px visible to WebKit so mobile browsers never force-mute */}
       <div
         aria-hidden="true"
         style={{
           position: 'fixed',
           bottom: 0,
-          right: 0,
-          width: 240,
-          height: 135,
-          opacity: 0.001,
+          left: 0,
+          width: 2,
+          height: 2,
+          opacity: 0.15,
           pointerEvents: 'none',
           overflow: 'hidden',
-          zIndex: -1,
+          zIndex: 2,
         }}
       >
         <div id={music.playerContainerId} />
@@ -60,16 +57,23 @@ export const MusicToggle: React.FC<MusicToggleProps> = ({ music }) => {
                 alignItems: 'center',
                 justifyContent: 'center',
                 borderRadius: '50%',
-                border: '1px solid rgba(255, 232, 240, 0.34)',
-                background: 'rgba(68, 14, 36, 0.42)',
+                border: isActuallyAudible
+                  ? '1px solid rgba(255, 232, 240, 0.34)'
+                  : '1px solid rgba(255, 180, 205, 0.65)',
+                background: isActuallyAudible
+                  ? 'rgba(68, 14, 36, 0.42)'
+                  : 'rgba(92, 18, 48, 0.65)',
+                boxShadow: isActuallyAudible
+                  ? 'none'
+                  : '0 0 12px rgba(255, 160, 195, 0.45)',
                 backdropFilter: 'blur(8px)',
                 WebkitBackdropFilter: 'blur(8px)',
                 color: '#fff6f0',
                 cursor: 'pointer',
-                transition: 'transform 0.2s ease, background-color 0.25s ease',
+                transition: 'transform 0.2s ease, background-color 0.25s ease, border-color 0.25s ease',
               }}
             >
-              {music.isPlaying ? (
+              {isActuallyAudible ? (
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                   <path
                     d="M9 18V5l12-2v13"
@@ -89,17 +93,17 @@ export const MusicToggle: React.FC<MusicToggleProps> = ({ music }) => {
                     strokeWidth="1.75"
                     strokeLinecap="round"
                     strokeLinejoin="round"
-                    opacity="0.55"
+                    opacity="0.65"
                   />
-                  <circle cx="6" cy="18" r="3" stroke="currentColor" strokeWidth="1.75" opacity="0.55" />
-                  <circle cx="18" cy="16" r="3" stroke="currentColor" strokeWidth="1.75" opacity="0.55" />
+                  <circle cx="6" cy="18" r="3" stroke="currentColor" strokeWidth="1.75" opacity="0.65" />
+                  <circle cx="18" cy="16" r="3" stroke="currentColor" strokeWidth="1.75" opacity="0.65" />
                   <line
                     x1="3"
                     y1="3"
                     x2="21"
                     y2="21"
-                    stroke="currentColor"
-                    strokeWidth="1.75"
+                    stroke="#ff8fb3"
+                    strokeWidth="2"
                     strokeLinecap="round"
                   />
                 </svg>

@@ -40,15 +40,14 @@ export const EyeTrackingStage: React.FC<EyeTrackingStageProps> = ({
   const stageRef = useRef(stage);
   stageRef.current = stage;
 
-  // Warm up chime AudioContext on any pointer or key gesture during the eye stage
+  // Warm up chime AudioContext and mobile audio engine on any touch or key gesture during the eye stage
   useEffect(() => {
     if (!isEyeStage) return undefined;
     const warm = () => unlockChimeAudio();
-    window.addEventListener('pointerdown', warm, { passive: true });
-    window.addEventListener('keydown', warm, { passive: true });
+    const events = ['touchstart', 'touchend', 'pointerdown', 'click', 'keydown'] as const;
+    events.forEach((ev) => window.addEventListener(ev, warm, { capture: true, passive: true }));
     return () => {
-      window.removeEventListener('pointerdown', warm);
-      window.removeEventListener('keydown', warm);
+      events.forEach((ev) => window.removeEventListener(ev, warm, true));
     };
   }, [isEyeStage]);
 

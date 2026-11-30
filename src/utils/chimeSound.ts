@@ -22,8 +22,33 @@ function getAudioContext(): AudioContext | null {
 
 export function unlockChimeAudio(): void {
   const ctx = getAudioContext();
-  if (ctx && ctx.state === 'suspended') {
+  if (!ctx) return;
+  if (ctx.state === 'suspended') {
     void ctx.resume().catch(() => {});
+  }
+  // Play 1-sample silent buffer to unlock iOS Safari hardware audio pipeline
+  try {
+    const buffer = ctx.createBuffer(1, 1, 22050);
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(ctx.destination);
+    source.start(0);
+  } catch {
+    // ignore
+  }
+}
+
+/**
+ * Haptic vibration feedback for mobile devices
+ */
+export function triggerHapticFeedback(): void {
+  if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+    try {
+      // Crisp satisfying tactile double-tap: snappy pop then soft release
+      navigator.vibrate([35, 25, 45]);
+    } catch {
+      // ignore
+    }
   }
 }
 
@@ -117,10 +142,14 @@ export function playEyeTriggerChime(): void {
 }
 
 /**
- * Beautiful magical burst sound when the glass heart is popped.
- * A deep sparkly "whomp" followed by a rising shimmer cascade.
+ * Crisp, juicy, deeply satisfying tactile pop sound with instant haptic vibration.
+ * Like a champagne cork / crystal bubble burst: snappy attack, rounded cavity pop,
+ * and a delicate fairy-dust sparkle tail.
  */
 export function playHeartPopSound(): void {
+  // Always trigger haptic vibration immediately on touch
+  triggerHapticFeedback();
+
   if (heartPopHasPlayed) return;
   heartPopHasPlayed = true;
 
@@ -128,102 +157,92 @@ export function playHeartPopSound(): void {
   if (!ctx) return;
 
   const schedule = () => {
-    const now = ctx.currentTime + 0.01;
+    const now = ctx.currentTime + 0.004;
 
     const master = ctx.createGain();
-    const compressor = ctx.createDynamicsCompressor();
-    compressor.threshold.setValueAtTime(-12, now);
-    compressor.knee.setValueAtTime(20, now);
-    compressor.ratio.setValueAtTime(5, now);
-    compressor.attack.setValueAtTime(0.002, now);
-    compressor.release.setValueAtTime(0.3, now);
-    master.connect(compressor);
-    compressor.connect(ctx.destination);
-
-    // ── 1. Deep resonant "pop" thud (kick-like) ──────────────────────────────
-    const kickOsc = ctx.createOscillator();
-    const kickGain = ctx.createGain();
-    kickOsc.type = 'sine';
-    kickOsc.frequency.setValueAtTime(220, now);
-    kickOsc.frequency.exponentialRampToValueAtTime(45, now + 0.14);
-    kickGain.gain.setValueAtTime(0.0001, now);
-    kickGain.gain.linearRampToValueAtTime(0.9, now + 0.012);
-    kickGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.38);
-    kickOsc.connect(kickGain);
-    kickGain.connect(master);
-    kickOsc.start(now);
-    kickOsc.stop(now + 0.42);
-
-    // ── 2. Crackle/noise burst ──────────────────────────────────────────────
-    const bufLen = Math.floor(ctx.sampleRate * 0.18);
-    const noiseBuffer = ctx.createBuffer(1, bufLen, ctx.sampleRate);
-    const data = noiseBuffer.getChannelData(0);
-    for (let i = 0; i < bufLen; i++) data[i] = (Math.random() * 2 - 1);
-    const noiseSource = ctx.createBufferSource();
-    noiseSource.buffer = noiseBuffer;
-    const noiseBpf = ctx.createBiquadFilter();
-    noiseBpf.type = 'bandpass';
-    noiseBpf.frequency.setValueAtTime(1800, now);
-    noiseBpf.Q.setValueAtTime(0.9, now);
-    const noiseGain = ctx.createGain();
-    noiseGain.gain.setValueAtTime(0.0001, now);
-    noiseGain.gain.linearRampToValueAtTime(0.5, now + 0.01);
-    noiseGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.18);
-    noiseSource.connect(noiseBpf);
-    noiseBpf.connect(noiseGain);
-    noiseGain.connect(master);
-    noiseSource.start(now);
-
-    // ── 3. Magical shimmer cascade (rising arpeggio like petals flying) ──────
-    const shimmerNotes = [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98, 2093];
-    shimmerNotes.forEach((freq, idx) => {
-      const t = now + 0.04 + idx * 0.055;
-      const osc = ctx.createOscillator();
-      const harm = ctx.createOscillator();
-      const g = ctx.createGain();
-      const hg = ctx.createGain();
-      const lpf = ctx.createBiquadFilter();
-      lpf.type = 'lowpass';
-      lpf.frequency.setValueAtTime(6000 - idx * 200, t);
-
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, t);
-      harm.type = 'triangle';
-      harm.frequency.setValueAtTime(freq * 2.01, t);
-
-      g.gain.setValueAtTime(0.0001, t);
-      g.gain.linearRampToValueAtTime(0.38 - idx * 0.03, t + 0.018);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + 1.1 - idx * 0.05);
-
-      hg.gain.setValueAtTime(0.0001, t);
-      hg.gain.linearRampToValueAtTime(0.08, t + 0.015);
-      hg.gain.exponentialRampToValueAtTime(0.0001, t + 0.55);
-
-      osc.connect(g); harm.connect(hg);
-      g.connect(lpf); hg.connect(lpf);
-      lpf.connect(master);
-
-      osc.start(t); harm.start(t);
-      osc.stop(t + 1.2); harm.stop(t + 0.65);
-    });
-
-    // ── 4. Warm low bell sustain ─────────────────────────────────────────────
-    const bellOsc = ctx.createOscillator();
-    const bellGain = ctx.createGain();
-    bellOsc.type = 'sine';
-    bellOsc.frequency.setValueAtTime(261.63, now + 0.02); // C4
-    bellGain.gain.setValueAtTime(0.0001, now + 0.02);
-    bellGain.gain.linearRampToValueAtTime(0.28, now + 0.08);
-    bellGain.gain.exponentialRampToValueAtTime(0.0001, now + 2.2);
-    bellOsc.connect(bellGain);
-    bellGain.connect(master);
-    bellOsc.start(now + 0.02);
-    bellOsc.stop(now + 2.3);
-
-    // master swell envelope
     master.gain.setValueAtTime(0.0001, now);
-    master.gain.linearRampToValueAtTime(0.72, now + 0.03);
-    master.gain.exponentialRampToValueAtTime(0.0001, now + 2.5);
+    master.gain.linearRampToValueAtTime(0.88, now + 0.003);
+    master.gain.exponentialRampToValueAtTime(0.0001, now + 0.32);
+    master.connect(ctx.destination);
+
+    // ── 1. Snappy tactile click transient (high-frequency tactile edge) ──────
+    const clickLen = Math.floor(ctx.sampleRate * 0.008);
+    const clickBuffer = ctx.createBuffer(1, clickLen, ctx.sampleRate);
+    const clickData = clickBuffer.getChannelData(0);
+    for (let i = 0; i < clickLen; i++) {
+      clickData[i] = (Math.random() * 2 - 1) * Math.exp(-i / (clickLen * 0.28));
+    }
+    const clickSource = ctx.createBufferSource();
+    clickSource.buffer = clickBuffer;
+    const clickFilter = ctx.createBiquadFilter();
+    clickFilter.type = 'highpass';
+    clickFilter.frequency.setValueAtTime(2800, now);
+    const clickGain = ctx.createGain();
+    clickGain.gain.setValueAtTime(0.42, now);
+    clickGain.gain.exponentialRampToValueAtTime(0.001, now + 0.008);
+    clickSource.connect(clickFilter);
+    clickFilter.connect(clickGain);
+    clickGain.connect(master);
+    clickSource.start(now);
+
+    // ── 2. Primary juicy pop bubble sweep (720Hz -> 140Hz) ───────────────────
+    const popOsc = ctx.createOscillator();
+    const popGain = ctx.createGain();
+    popOsc.type = 'sine';
+    popOsc.frequency.setValueAtTime(720, now);
+    popOsc.frequency.exponentialRampToValueAtTime(140, now + 0.052);
+    popGain.gain.setValueAtTime(0.0001, now);
+    popGain.gain.linearRampToValueAtTime(0.92, now + 0.0025);
+    popGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.075);
+    popOsc.connect(popGain);
+    popGain.connect(master);
+    popOsc.start(now);
+    popOsc.stop(now + 0.08);
+
+    // ── 3. Cavity body warmth (adds round acoustic punch) ────────────────────
+    const bodyOsc = ctx.createOscillator();
+    const bodyGain = ctx.createGain();
+    bodyOsc.type = 'sine';
+    bodyOsc.frequency.setValueAtTime(1100, now);
+    bodyOsc.frequency.exponentialRampToValueAtTime(240, now + 0.038);
+    bodyGain.gain.setValueAtTime(0.0001, now);
+    bodyGain.gain.linearRampToValueAtTime(0.38, now + 0.002);
+    bodyGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.055);
+    bodyOsc.connect(bodyGain);
+    bodyGain.connect(master);
+    bodyOsc.start(now);
+    bodyOsc.stop(now + 0.06);
+
+    // ── 4. Subtle sub-thump (tactile chest/phone sensation) ───────────────────
+    const subOsc = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    subOsc.type = 'sine';
+    subOsc.frequency.setValueAtTime(140, now);
+    subOsc.frequency.exponentialRampToValueAtTime(52, now + 0.045);
+    subGain.gain.setValueAtTime(0.0001, now);
+    subGain.gain.linearRampToValueAtTime(0.48, now + 0.003);
+    subGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.05);
+    subOsc.connect(subGain);
+    subGain.connect(master);
+    subOsc.start(now);
+    subOsc.stop(now + 0.055);
+
+    // ── 5. Delicate crystal sparkle tail (subtle romantic fairy dust) ────────
+    const sparkles = [1567.98, 2349.32]; // G6, D7
+    sparkles.forEach((freq, idx) => {
+      const spStart = now + 0.02 + idx * 0.025;
+      const spOsc = ctx.createOscillator();
+      const spGain = ctx.createGain();
+      spOsc.type = 'sine';
+      spOsc.frequency.setValueAtTime(freq, spStart);
+      spGain.gain.setValueAtTime(0.0001, spStart);
+      spGain.gain.linearRampToValueAtTime(0.12, spStart + 0.01);
+      spGain.gain.exponentialRampToValueAtTime(0.0001, spStart + 0.22);
+      spOsc.connect(spGain);
+      spGain.connect(master);
+      spOsc.start(spStart);
+      spOsc.stop(spStart + 0.24);
+    });
   };
 
   if (ctx.state === 'suspended') {
