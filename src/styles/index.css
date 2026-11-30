@@ -1,0 +1,114 @@
+:root {
+  --font-optima: 'Optima', 'Optima LT Std', 'Bellefair', 'URW Classico', sans-serif;
+  --rose-cream: #fff6f0;
+  --rose-blush: #ffc4d6;
+  --rose-gold: #ffd6a8;
+  --bg-deep: #16040d;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  font-family: var(--font-optima);
+}
+
+html,
+body,
+#root {
+  width: 100dvw;
+  height: 100dvh;
+  overflow: hidden;
+  background-color: var(--bg-deep);
+  color: var(--rose-cream);
+  font-family: var(--font-optima);
+  font-weight: 300;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button,
+input,
+textarea,
+select {
+  font-family: var(--font-optima);
+  font-weight: 300;
+}
+
+.experience-shell {
+  position: relative;
+  width: 100dvw;
+  height: 100dvh;
+  overflow: hidden;
+  background: radial-gradient(
+    ellipse at 50% 42%,
+    #3a0b22 0%,
+    #220514 48%,
+    #110209 82%,
+    #070104 100%
+  );
+}
+
+.canvas-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+
+.hud-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.romantic-headline {
+  font-family: var(--font-optima);
+  font-weight: 300;
+  letter-spacing: 0.055em;
+  line-height: 1.24;
+  text-shadow:
+    0 2px 24px rgba(255, 145, 180, 0.28),
+    0 4px 36px rgba(10, 2, 6, 0.65);
+}
+
+.romantic-headline-lg {
+  font-size: clamp(1.9rem, 1.35rem + 2.6vw, 3.6rem);
+}
+
+.romantic-quote-text {
+  font-family: var(--font-optima);
+  font-weight: 300;
+  font-size: clamp(0.92rem, 0.82rem + 0.48vw, 1.2rem);
+  letter-spacing: 0.06em;
+  line-height: 1.38;
+  color: #fffafd;
+  text-align: center;
+  -webkit-text-stroke: 0.45px rgba(54, 8, 26, 0.78);
+  text-shadow:
+    0 1px 2px rgba(46, 6, 22, 0.88),
+    0 -1px 2px rgba(46, 6, 22, 0.65),
+    1px 0 2px rgba(46, 6, 22, 0.65),
+    -1px 0 2px rgba(46, 6, 22, 0.65),
+    0 2px 14px rgba(72, 10, 34, 0.72),
+    0 0 14px rgba(255, 226, 238, 0.92),
+    0 0 28px rgba(255, 168, 204, 0.78);
+}
+
+.subtle-caption {
+  font-family: var(--font-optima);
+  font-weight: 300;
+  font-size: clamp(0.82rem, 0.75rem + 0.3vw, 1rem);
+  letter-spacing: 0.09em;
+  color: rgba(255, 228, 224, 0.78);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ambient-float-anim {
+    animation-duration: 24s !important;
+  }
+}
