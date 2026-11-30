@@ -25,33 +25,19 @@ interface UseEyeTrackingParams {
   onEyesReopened: () => void;
 }
 
-async function createFaceLandmarker(): Promise<FaceLandmarker> {
-  // Try local WASM first (guarding against SPA HTML fallback responses), else official CDN
-  let vision;
-  try {
-    const res = await fetch(`${LOCAL_WASM_PATH}/vision_wasm_internal.js`, {
-      method: 'HEAD',
-    });
-    const contentType = res.headers.get('content-type') ?? '';
-    if (res.ok && !contentType.includes('text/html')) {
-      vision = await FilesetResolver.forVisionTasks(LOCAL_WASM_PATH);
-    } else {
-      vision = await FilesetResolver.forVisionTasks(CDN_WASM_PATH);
-    }
-  } catch {
-    vision = await FilesetResolver.forVisionTasks(CDN_WASM_PATH);
-  }
-
-  let modelAssetPath = CDN_MODEL_PATH;
-  try {
-    const modelRes = await fetch(LOCAL_MODEL_PATH, { method: 'HEAD' });
-    const contentType = modelRes.headers.get('content-type') ?? '';
-    if (modelRes.ok && !contentType.includes('text/html')) {
-      modelAssetPath = LOCAL_MODEL_PATH;
-    }
-  } catch {
-    modelAssetPath = CDN_MODEL_PATH;
-  }
+async function createLandmarkerWithPaths(
+  wasmPath: string,
+  modelAssetPath: string,
+): Promise<FaceLandmarker> {
+  const vision = await FilesetResolver.forVisionTasks(wasmPath);
+  const commonOptions = {
+    outputFaceBlendshapes: true,
+    runningMode: 'VIDEO' as const,
+    numFaces: 1,
+    minFaceDetectionConfidence: 0.45,
+    minFacePresenceConfidence: 0.45,
+    minTrackingConfidence: 0.45,
+  };
 
   try {
     return await FaceLandmarker.createFromOptions(vision, {
@@ -59,28 +45,42 @@ async function createFaceLandmarker(): Promise<FaceLandmarker> {
         modelAssetPath,
         delegate: 'GPU',
       },
-      outputFaceBlendshapes: true,
-      runningMode: 'VIDEO',
-      numFaces: 1,
-      minFaceDetectionConfidence: 0.45,
-      minFacePresenceConfidence: 0.45,
-      minTrackingConfidence: 0.45,
+      ...commonOptions,
     });
   } catch {
-    // Fallback to CPU delegate if WebGL delegate isn't available for MediaPipe
     return await FaceLandmarker.createFromOptions(vision, {
       baseOptions: {
         modelAssetPath,
         delegate: 'CPU',
       },
-      outputFaceBlendshapes: true,
-      runningMode: 'VIDEO',
-      numFaces: 1,
-      minFaceDetectionConfidence: 0.45,
-      minFacePresenceConfidence: 0.45,
-      minTrackingConfidence: 0.45,
+      ...commonOptions,
     });
   }
+}
+
+async function createFaceLandmarker(): Promise<FaceLandmarker> {
+  try {
+    return await createLandmarkerWithPaths(LOCAL_WASM_PATH, LOCAL_MODEL_PATH);
+  } catch {
+    return await createLandmarkerWithPaths(CDN_WASM_PATH, CDN_MODEL_PATH);
+  }
+}
+
+let sharedLandmarkerPromise: Promise<FaceLandmarker> | null = null;
+
+function preloadFaceLandmarker(): Promise<FaceLandmarker> {
+  if (!sharedLandmarkerPromise) {
+    sharedLandmarkerPromise = createFaceLandmarker().catch((err) => {
+      sharedLandmarkerPromise = null;
+      throw err;
+    });
+  }
+  return sharedLandmarkerPromise;
+}
+
+// Start loading WASM + model immediately on script load so tracking starts instantly
+if (typeof window !== 'undefined') {
+  void preloadFaceLandmarker();
 }
 
 export function useEyeTracking({
@@ -125,6 +125,19 @@ export function useEyeTracking({
 
   useEffect(() => {
     if (!active) {
+      if (sharedLandmarkerPromise) {
+        const pending = sharedLandmarkerPromise;
+        sharedLandmarkerPromise = null;
+        void pending
+          .then((lm) => {
+            try {
+              lm.close();
+            } catch {
+              // ignore
+            }
+          })
+          .catch(() => {});
+      }
       return undefined;
     }
 
@@ -147,6 +160,14 @@ export function useEyeTracking({
     let lastRenderedPct = -1;
 
     async function init() {
+      const landmarkerPromise = preloadFaceLandmarker();
+      let isLandmarkerReady = false;
+      void landmarkerPromise
+        .then(() => {
+          isLandmarkerReady = true;
+        })
+        .catch(() => {});
+
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
         if (!cancelled) {
           setState((prev) => ({
@@ -163,8 +184,8 @@ export function useEyeTracking({
         stream = await navigator.mediaDevices.getUserMedia({
           video: {
             facingMode: 'user',
-            width: { ideal: 640 },
-            height: { ideal: 480 },
+            width: { ideal: 480 },
+            height: { ideal: 360 },
           },
           audio: false,
         });
@@ -201,7 +222,7 @@ export function useEyeTracking({
         // Ignore autoplay quirk if metadata is still settling
       }
 
-      if (!cancelled) {
+      if (!cancelled && !isLandmarkerReady) {
         setState((prev) => ({
           ...prev,
           status: 'initializing',
@@ -210,7 +231,7 @@ export function useEyeTracking({
       }
 
       try {
-        landmarker = await createFaceLandmarker();
+        landmarker = await landmarkerPromise;
       } catch {
         if (!cancelled) {
           setState((prev) => ({
@@ -224,7 +245,6 @@ export function useEyeTracking({
       }
 
       if (cancelled) {
-        landmarker.close();
         return;
       }
 
@@ -368,13 +388,6 @@ export function useEyeTracking({
     return () => {
       cancelled = true;
       if (rafId) cancelAnimationFrame(rafId);
-      if (landmarker) {
-        try {
-          landmarker.close();
-        } catch {
-          // ignore
-        }
-      }
       if (stream) {
         stream.getTracks().forEach((track) => track.stop());
       }
