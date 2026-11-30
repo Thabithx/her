@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { SceneStage } from '../types/experience';
+import { unlockChimeAudio } from '../utils/chimeSound';
 
 const YOUTUBE_VIDEO_ID = 'CXkjMNHOBQI';
 const TARGET_VOLUME = 68; // 0..100 comfortable YouTube player volume
@@ -12,6 +13,7 @@ interface YTPlayer {
   getVolume: () => number;
   getPlayerState: () => number;
   unMute: () => void;
+  mute: () => void;
   destroy: () => void;
 }
 
@@ -42,6 +44,7 @@ declare global {
   interface Window {
     YT?: YTNamespace;
     onYouTubeIframeAPIReady?: () => void;
+    _ytApiPromise?: Promise<YTNamespace>;
   }
 }
 
@@ -56,31 +59,65 @@ export interface BackgroundMusicState {
 const YT_CONTAINER_ID = 'yt-background-player';
 
 function loadYouTubeIframeAPI(): Promise<YTNamespace> {
-  return new Promise((resolve, reject) => {
-    if (window.YT && window.YT.Player) {
-      resolve(window.YT);
-      return;
-    }
-
-    const existingReady = window.onYouTubeIframeAPIReady;
-    window.onYouTubeIframeAPIReady = () => {
-      existingReady?.();
+  // Singleton — only one script tag, one promise, shared across renders
+  if (!window._ytApiPromise) {
+    window._ytApiPromise = new Promise((resolve, reject) => {
       if (window.YT && window.YT.Player) {
         resolve(window.YT);
-      } else {
-        reject(new Error('YouTube IFrame API failed to expose YT.Player'));
+        return;
       }
-    };
 
-    if (!document.querySelector('script[src="https://www.youtube.com/iframe_api"]')) {
-      const script = document.createElement('script');
-      script.src = 'https://www.youtube.com/iframe_api';
-      script.async = true;
-      script.onerror = () => reject(new Error('Failed to load YouTube IFrame API'));
-      document.head.appendChild(script);
-    }
-  });
+      const existingReady = window.onYouTubeIframeAPIReady;
+      window.onYouTubeIframeAPIReady = () => {
+        existingReady?.();
+        if (window.YT && window.YT.Player) {
+          resolve(window.YT);
+        } else {
+          reject(new Error('YouTube IFrame API failed to expose YT.Player'));
+        }
+      };
+
+      if (!document.querySelector('script[src="https://www.youtube.com/iframe_api"]')) {
+        const script = document.createElement('script');
+        script.src = 'https://www.youtube.com/iframe_api';
+        script.async = true;
+        script.onerror = () => reject(new Error('Failed to load YouTube IFrame API'));
+        document.head.appendChild(script);
+      }
+    });
+  }
+  return window._ytApiPromise;
 }
+
+// ── Safari / iOS audio unlock ────────────────────────────────────────────────
+// Safari will not let an iframe play audio unless the page's AudioContext has
+// been resumed from a real user gesture first. We piggy-back on the camera
+// permission dialog — the user tapping "Allow" counts as a gesture on most
+// browsers. We also install window-level listeners so the very first tap/key
+// anywhere on the page unlocks everything.
+
+let audioUnlocked = false;
+
+function doUnlock() {
+  if (audioUnlocked) return;
+  audioUnlocked = true;
+  unlockChimeAudio(); // resumes shared AudioContext
+}
+
+// Install page-wide unlock listeners as early as possible
+if (typeof window !== 'undefined') {
+  const unlockEvents = ['pointerdown', 'touchstart', 'keydown', 'click'] as const;
+  const handler = () => {
+    doUnlock();
+    unlockEvents.forEach((e) => window.removeEventListener(e, handler, true));
+  };
+  unlockEvents.forEach((e) => window.addEventListener(e, handler, { passive: true, capture: true }));
+}
+
+export function notifyAudioUnlocked() {
+  doUnlock();
+}
+// ─────────────────────────────────────────────────────────────────────────────
 
 export function useBackgroundMusic(
   stage: SceneStage,
@@ -91,6 +128,7 @@ export function useBackgroundMusic(
   const wantPlayRef = useRef(false);
   const userPausedRef = useRef(false);
   const hasFadedInRef = useRef(false);
+  const mutedFallbackRef = useRef(false);
   const fadeRafRef = useRef(0);
   const autoplayCheckTimerRef = useRef<number | null>(null);
 
@@ -132,6 +170,7 @@ export function useBackgroundMusic(
     const player = playerRef.current;
     if (!player || !playerReadyRef.current) return;
 
+    mutedFallbackRef.current = false;
     try {
       player.unMute();
       player.setVolume(0);
@@ -142,7 +181,7 @@ export function useBackgroundMusic(
       return;
     }
 
-    // Verify shortly after whether browser allowed unmuted playback
+    // Verify shortly after whether Safari/browser allowed unmuted playback
     if (autoplayCheckTimerRef.current !== null) {
       window.clearTimeout(autoplayCheckTimerRef.current);
     }
@@ -151,20 +190,30 @@ export function useBackgroundMusic(
       if (!p) return;
       try {
         const st = p.getPlayerState();
-        // 1 = PLAYING, 3 = BUFFERING
+        // 1 = PLAYING, 3 = BUFFERING — if blocked by Safari autoplay policy,
+        // mark blocked so the very next tap/click unmutes & plays synchronously.
         if (st !== 1 && st !== 3 && !userPausedRef.current) {
           setBlockedByAutoplay(true);
           setIsPlaying(false);
+          // Pre-start muted so Safari buffers the stream immediately
+          mutedFallbackRef.current = true;
+          try {
+            p.mute();
+            p.setVolume(0);
+            p.playVideo();
+          } catch {
+            // ignore
+          }
         }
       } catch {
         // ignore
       }
-    }, 1100);
+    }, 900);
   }, []);
 
   const canPreload = readyToPreload || shouldBeActive;
 
-  // Preload YouTube IFrame Player once eye tracking is ready so it never slows startup
+  // Load YouTube IFrame Player as soon as possible
   useEffect(() => {
     if (!canPreload) return undefined;
     let cancelled = false;
@@ -188,26 +237,26 @@ export function useBackgroundMusic(
             loop: 1,
             playlist: YOUTUBE_VIDEO_ID,
             modestbranding: 1,
-            playsinline: 1,
+            playsinline: 1, // Required for iOS inline play
             rel: 0,
           },
           events: {
             onReady: ({ target }) => {
               if (cancelled) return;
               playerReadyRef.current = true;
+              // Mute first so Safari allows the initial play() call without a gesture
+              try { target.mute(); target.setVolume(0); } catch { /* ignore */ }
               if (wantPlayRef.current && !userPausedRef.current) {
                 startPlayback();
-              } else {
-                try {
-                  target.setVolume(0);
-                } catch {
-                  // ignore
-                }
               }
             },
             onStateChange: ({ target, data }) => {
               if (cancelled) return;
               if (data === YT.PlayerState.PLAYING) {
+                if (mutedFallbackRef.current) {
+                  // Safari is playing muted while waiting for a user gesture to unmute
+                  return;
+                }
                 setIsPlaying(true);
                 setBlockedByAutoplay(false);
                 if (!hasFadedInRef.current) {
@@ -262,7 +311,7 @@ export function useBackgroundMusic(
     };
   }, [canPreload, fadeInVolume, startPlayback]);
 
-  // Begin playback once upon entering flower_explosion (never restart across scene transitions)
+  // Begin playback once upon entering flower_explosion
   useEffect(() => {
     if (!shouldBeActive || wantPlayRef.current) return;
     wantPlayRef.current = true;
@@ -271,23 +320,41 @@ export function useBackgroundMusic(
     }
   }, [shouldBeActive, startPlayback]);
 
-  // Seamless unlock if browser blocked webcam-triggered autoplay
+  // Fallback unlock listener — if Safari blocked autoplay, the very first tap/click/key
+  // anywhere (including tapping the heart!) unmutes and plays synchronously.
   useEffect(() => {
     if (!shouldBeActive || !blockedByAutoplay) return undefined;
 
     const unlock = () => {
+      doUnlock();
       if (!userPausedRef.current && playerReadyRef.current) {
-        startPlayback();
+        mutedFallbackRef.current = false;
+        const p = playerRef.current;
+        if (p) {
+          try {
+            p.unMute();
+            p.playVideo();
+            if (!hasFadedInRef.current) {
+              hasFadedInRef.current = true;
+              fadeInVolume(p);
+            } else {
+              p.setVolume(TARGET_VOLUME);
+            }
+            setIsPlaying(true);
+            setBlockedByAutoplay(false);
+          } catch {
+            startPlayback();
+          }
+        }
       }
     };
 
-    window.addEventListener('pointerdown', unlock, { once: true });
-    window.addEventListener('keydown', unlock, { once: true });
+    const events = ['pointerdown', 'touchstart', 'click', 'keydown'] as const;
+    events.forEach((ev) => window.addEventListener(ev, unlock, { once: true, capture: true }));
     return () => {
-      window.removeEventListener('pointerdown', unlock);
-      window.removeEventListener('keydown', unlock);
+      events.forEach((ev) => window.removeEventListener(ev, unlock, true));
     };
-  }, [shouldBeActive, blockedByAutoplay, startPlayback]);
+  }, [shouldBeActive, blockedByAutoplay, fadeInVolume, startPlayback]);
 
   const togglePlay = useCallback(() => {
     const player = playerRef.current;
@@ -309,6 +376,7 @@ export function useBackgroundMusic(
       setBlockedByAutoplay(false);
     } else {
       userPausedRef.current = false;
+      doUnlock(); // user is tapping the play button — counts as gesture
       startPlayback();
     }
   }, [isPlaying, startPlayback]);

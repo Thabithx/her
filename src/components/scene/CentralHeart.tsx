@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
 import { createSculptedHeartGeometry } from '../../utils/geometryBuilders';
+import { unlockChimeAudio } from '../../utils/chimeSound';
 
 interface CentralHeartProps {
   visible: boolean;
@@ -78,6 +79,7 @@ export const CentralHeart: React.FC<CentralHeartProps> = ({ visible, onPop }) =>
 
   const handleTap = () => {
     if (popTriggeredAtRef.current !== null) return;
+    unlockChimeAudio();
     popTriggeredAtRef.current = performance.now() * 0.001;
     popCallbackFiredRef.current = false;
   };

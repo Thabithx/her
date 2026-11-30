@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { SceneStage } from '../types/experience';
-import { playEyeTriggerChime } from '../utils/chimeSound';
+import { playEyeTriggerChime, playHeartPopSound } from '../utils/chimeSound';
 
 interface ExperienceContextValue {
   stage: SceneStage;
@@ -63,6 +63,7 @@ export const ExperienceProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
   const popHeart = useCallback(() => {
     if (stageRef.current === 'central_heart') {
+      playHeartPopSound();
       transitionTo('heart_pop');
     }
   }, [transitionTo]);
