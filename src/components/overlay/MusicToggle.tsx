@@ -44,8 +44,35 @@ export const MusicToggle: React.FC<MusicToggleProps> = ({ music }) => {
               right: 'max(1.25rem, env(safe-area-inset-right))',
               zIndex: 10,
               pointerEvents: 'auto',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.55rem',
             }}
           >
+            {music.blockedByAutoplay && !isActuallyAudible && (
+              <motion.button
+                type="button"
+                onClick={music.togglePlay}
+                initial={{ opacity: 0, x: 6 }}
+                animate={{ opacity: [0.75, 1, 0.75], x: 0 }}
+                transition={{ duration: 2.2, repeat: Infinity, ease: 'easeInOut' }}
+                style={{
+                  background: 'rgba(68, 14, 36, 0.56)',
+                  backdropFilter: 'blur(8px)',
+                  WebkitBackdropFilter: 'blur(8px)',
+                  border: '1px solid rgba(255, 195, 215, 0.45)',
+                  borderRadius: '999px',
+                  padding: '0.32rem 0.78rem',
+                  color: '#fff6f0',
+                  fontFamily: 'var(--font-optima)',
+                  fontSize: '0.76rem',
+                  letterSpacing: '0.09em',
+                  cursor: 'pointer',
+                }}
+              >
+                Tap For Sound
+              </motion.button>
+            )}
             <button
               type="button"
               onClick={music.togglePlay}

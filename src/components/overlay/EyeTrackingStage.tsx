@@ -167,7 +167,9 @@ export const EyeTrackingStage: React.FC<EyeTrackingStageProps> = ({
   const headline =
     stage === 'eye_opening'
       ? 'Now... Open Your Eyes'
-      : 'Close Your Eyes For A Few Seconds...';
+      : eyeState.status === 'initializing'
+        ? 'Preparing Your Surprise...'
+        : 'Close Your Eyes For A Few Seconds...';
 
   const subtext = (() => {
     if (stage === 'eye_opening') {
