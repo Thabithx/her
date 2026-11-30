@@ -185,8 +185,8 @@ export function useEyeTracking({
         stream = await navigator.mediaDevices.getUserMedia({
           video: {
             facingMode: 'user',
-            width: { ideal: 480 },
-            height: { ideal: 360 },
+            width: { ideal: 320 },
+            height: { ideal: 240 },
           },
           audio: false,
         });

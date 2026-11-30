@@ -34,7 +34,8 @@ const RomanticExperience: React.FC = () => {
     onEyesReopened: triggerEyesOpened,
   });
 
-  const music = useBackgroundMusic(stage);
+  const eyeReady = eyeState.status !== 'initializing';
+  const music = useBackgroundMusic(stage, eyeReady);
 
   const activeCloseProgress =
     eyeState.status === 'fallback' ? fallbackProgress : eyeState.closeProgress;
@@ -54,6 +55,7 @@ const RomanticExperience: React.FC = () => {
       <ExperienceCanvas
         stage={stage}
         closeProgress={activeCloseProgress}
+        preloadAssets={eyeReady}
         focusedPhotoId={focusedPhotoId}
         onSetFocusedPhotoId={setFocusedPhotoId}
         onPopHeart={handlePopHeart}

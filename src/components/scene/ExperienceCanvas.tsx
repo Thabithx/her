@@ -12,12 +12,13 @@ import { PhotoCards3D } from './PhotoCards3D';
 interface ExperienceCanvasProps {
   stage: SceneStage;
   closeProgress: number;
+  preloadAssets: boolean;
   focusedPhotoId: string | null;
   onSetFocusedPhotoId: (id: string | null) => void;
   onPopHeart: () => void;
 }
 
-const CANVAS_DPR: [number, number] = [1, 2];
+const CANVAS_DPR: [number, number] = [1, 1.5];
 const CANVAS_CAMERA = { position: [0, 0, 8.5] as [number, number, number], fov: 45, near: 0.1, far: 80 };
 const CANVAS_GL = {
   antialias: true,
@@ -92,6 +93,7 @@ const CameraRig: React.FC<{ stage: SceneStage; flowersActive: boolean }> = ({
 export const ExperienceCanvas: React.FC<ExperienceCanvasProps> = ({
   stage,
   closeProgress,
+  preloadAssets,
   focusedPhotoId,
   onSetFocusedPhotoId,
   onPopHeart,
@@ -104,6 +106,7 @@ export const ExperienceCanvas: React.FC<ExperienceCanvasProps> = ({
 
   const heartVisible = stage === 'central_heart';
   const heartExploded = stage === 'heart_pop' || stage === 'photo_reveal';
+  const mountHeavyScene = preloadAssets || flowersActive;
 
   return (
     <div className="canvas-layer">
@@ -121,47 +124,49 @@ export const ExperienceCanvas: React.FC<ExperienceCanvasProps> = ({
         <color attach="background" args={[VELVET_BG]} />
 
         {/* Studio & floral-garden bounce reflections for the glass crystal heart */}
-        <Environment resolution={256} frames={1}>
-          <Lightformer
-            form="rect"
-            intensity={2.4}
-            color="#fff9f5"
-            position={[0, 7, 5]}
-            rotation={[Math.PI / 2.8, 0, 0]}
-            scale={[12, 5, 1]}
-          />
-          <Lightformer
-            form="ring"
-            intensity={1.65}
-            color="#f79bb9"
-            position={[-6, 1.5, 4]}
-            rotation={[0, Math.PI / 2.6, 0]}
-            scale={[7, 7, 1]}
-          />
-          <Lightformer
-            form="rect"
-            intensity={1.7}
-            color="#ffdbe6"
-            position={[6, 2, 4]}
-            rotation={[0, -Math.PI / 2.6, 0]}
-            scale={[7, 9, 1]}
-          />
-          <Lightformer
-            form="circle"
-            intensity={1.4}
-            color="#fff4ea"
-            position={[0, -5, 3]}
-            rotation={[-Math.PI / 2.4, 0, 0]}
-            scale={[9, 9, 1]}
-          />
-          <Lightformer
-            form="rect"
-            intensity={1.5}
-            color="#f5a6c2"
-            position={[0, 0, -8]}
-            scale={[18, 12, 1]}
-          />
-        </Environment>
+        {mountHeavyScene && (
+          <Environment resolution={256} frames={1}>
+            <Lightformer
+              form="rect"
+              intensity={2.4}
+              color="#fff9f5"
+              position={[0, 7, 5]}
+              rotation={[Math.PI / 2.8, 0, 0]}
+              scale={[12, 5, 1]}
+            />
+            <Lightformer
+              form="ring"
+              intensity={1.65}
+              color="#f79bb9"
+              position={[-6, 1.5, 4]}
+              rotation={[0, Math.PI / 2.6, 0]}
+              scale={[7, 7, 1]}
+            />
+            <Lightformer
+              form="rect"
+              intensity={1.7}
+              color="#ffdbe6"
+              position={[6, 2, 4]}
+              rotation={[0, -Math.PI / 2.6, 0]}
+              scale={[7, 9, 1]}
+            />
+            <Lightformer
+              form="circle"
+              intensity={1.4}
+              color="#fff4ea"
+              position={[0, -5, 3]}
+              rotation={[-Math.PI / 2.4, 0, 0]}
+              scale={[9, 9, 1]}
+            />
+            <Lightformer
+              form="rect"
+              intensity={1.5}
+              color="#f5a6c2"
+              position={[0, 0, -8]}
+              scale={[18, 12, 1]}
+            />
+          </Environment>
+        )}
 
         {/* Soft diffused morning daylight for realistic flowers without overexposure */}
         <ambientLight intensity={flowersActive ? 1.1 : 0.6} color="#fffaf7" />
@@ -186,14 +191,18 @@ export const ExperienceCanvas: React.FC<ExperienceCanvasProps> = ({
         <CameraRig stage={stage} flowersActive={flowersActive} />
 
         <AmbientAtmosphere stage={stage} closeProgress={closeProgress} />
-        <PhotorealisticGarden active={flowersActive} />
-        <CentralHeart visible={heartVisible} onPop={onPopHeart} />
-        <HeartExplosion active={heartExploded} />
-        <PhotoCards3D
-          active={heartExploded}
-          focusedPhotoId={focusedPhotoId}
-          onToggleFocus={onSetFocusedPhotoId}
-        />
+        {mountHeavyScene && (
+          <>
+            <PhotorealisticGarden active={flowersActive} />
+            <CentralHeart visible={heartVisible} onPop={onPopHeart} />
+            <HeartExplosion active={heartExploded} />
+            <PhotoCards3D
+              active={heartExploded}
+              focusedPhotoId={focusedPhotoId}
+              onToggleFocus={onSetFocusedPhotoId}
+            />
+          </>
+        )}
       </Canvas>
     </div>
   );
